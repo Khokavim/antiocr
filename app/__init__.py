@@ -1,0 +1,1 @@
+"""Trivia Guard application package."""
