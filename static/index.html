@@ -11,18 +11,12 @@
       <header>
         <p class="eyebrow">12-second challenge</p>
         <h1>Trivia Guard</h1>
-        <p>Read the animated card and choose the matching letter before time expires.</p>
+        <p>Read the animated card and tap the matching answer before time expires.</p>
       </header>
       <section class="game" aria-live="polite">
         <div class="meter"><span id="meter"></span></div>
         <p id="status">Ready for a new question.</p>
-        <canvas id="challenge" width="760" height="900" aria-label="Visual trivia question"></canvas>
-        <div class="answers" aria-label="Answer choices">
-          <button type="button" data-choice="0" disabled>A</button>
-          <button type="button" data-choice="1" disabled>B</button>
-          <button type="button" data-choice="2" disabled>C</button>
-          <button type="button" data-choice="3" disabled>D</button>
-        </div>
+        <canvas id="challenge" width="760" height="900" aria-label="Visual trivia challenge. Tap an answer card."></canvas>
         <button type="button" id="start">Start round</button>
       </section>
       <p class="accessibility">This demonstration uses a visual challenge. A production deployment must provide an equivalent accessible challenge path.</p>
@@ -30,4 +24,3 @@
     <script src="/static/app.js" defer></script>
   </body>
 </html>
-

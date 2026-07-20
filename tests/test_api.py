@@ -29,7 +29,7 @@ def test_round_stream_and_single_use_submission():
         payload = created.json()
         serialized = created.text.lower()
         assert "which planet" not in serialized
-        assert payload["answer_count"] == 4
+        assert "answer_count" not in payload
 
         with client.websocket_connect(
             f"/ws/rounds/{payload['round_id']}", headers={"Origin": "http://testserver"}
@@ -41,8 +41,15 @@ def test_round_stream_and_single_use_submission():
             for _ in range(3):
                 assert websocket.receive_bytes()[:4] == b"RIFF"
 
-        body = {"submission_token": payload["submission_token"], "choice_index": 0}
-        headers = {"Origin": "http://testserver", "X-Trivia-Client": "web-v1"}
+        headers = {"Origin": "http://testserver", "X-Trivia-Client": "web-v2"}
+        invalid = client.post(
+            f"/api/rounds/{payload['round_id']}/answer",
+            json={"submission_token": payload["submission_token"], "x": 0.5, "y": 0.8},
+            headers=headers,
+        )
+        assert invalid.status_code == 422
+
+        body = {"submission_token": payload["submission_token"], "x": 0.25, "y": 0.46}
         first = client.post(
             f"/api/rounds/{payload['round_id']}/answer", json=body, headers=headers
         )
@@ -60,3 +67,13 @@ def test_round_creation_rejects_cross_origin_request():
             "/api/rounds", headers={"Origin": "https://evil.example"}
         )
         assert response.status_code == 403
+
+
+def test_static_client_has_no_choice_index_or_dom_answer_buttons():
+    with TestClient(create_app(SETTINGS)) as client:
+        html = client.get("/").text
+        script = client.get("/static/app.js").text
+        assert "data-choice" not in html
+        assert "choice_index" not in html
+        assert "choice_index" not in script
+        assert "pointerup" in script

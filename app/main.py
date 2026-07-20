@@ -18,6 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import Settings, get_settings
+from .layout import AnswerRegion, build_answer_layout, selected_choice
 from .models import AnswerRequest, AnswerResult, RoundCreated
 from .questions import Question, choose_question
 from .rendering import RenderProfile, render_frames
@@ -135,12 +136,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         question = choose_question()
         round_id = secrets.token_urlsafe(18)
+        render_seed = secrets.randbits(63)
+        layout = build_answer_layout(render_seed)
         state: dict[str, Any] = {
             "correct_index": question.correct_index,
             "prompt": question.prompt,
             "answers": list(question.answers),
             "session_hash": session_hash,
-            "seed": secrets.randbits(63),
+            "seed": render_seed,
+            "answer_regions": [region.to_state() for region in layout],
             "stream_claimed": False,
             "started_at_ms": None,
             "deadline_ms": None,
@@ -199,6 +203,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 int(state["seed"]),
                 config.font_path,
                 profile,
+                tuple(
+                    AnswerRegion.from_state(region)
+                    for region in state["answer_regions"]
+                ),
             )
             # Rendering is completed before the atomic start so players receive
             # the full configured answer window even on a busy server.
@@ -233,7 +241,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def submit_answer(round_id: str, answer: AnswerRequest, request: Request):
         if not _valid_origin(request.headers.get("origin"), config):
             raise HTTPException(403, "origin not allowed")
-        if request.headers.get("x-trivia-client") != "web-v1":
+        if request.headers.get("x-trivia-client") != "web-v2":
             raise HTTPException(403, "client header required")
         session_id, _ = _session_id(request)
         expected_sid = session_digest(session_id, config.app_secret)
@@ -247,6 +255,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         store: StateStore = request.app.state.store
         if not await store.allow(f"answer:session:{expected_sid}", 20, 60):
             raise HTTPException(429, "too many submissions")
+        try:
+            pending_state = await store.get_round(round_id)
+        except RoundMissing as exc:
+            raise HTTPException(409, "round already used or expired") from exc
+        if pending_state.get("started_at_ms") is None:
+            raise HTTPException(409, "round has not started")
+        choice_index = selected_choice(
+            pending_state["answer_regions"], answer.x, answer.y
+        )
+        if choice_index is None:
+            raise HTTPException(422, "selection was outside an answer card")
         try:
             state = await store.consume_round(round_id)
         except RoundNotStarted as exc:
@@ -268,7 +287,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             risk,
         )
         return AnswerResult(
-            correct=answer.choice_index == int(state["correct_index"]),
+            correct=choice_index == int(state["correct_index"]),
             elapsed_ms=elapsed_ms,
         )
 

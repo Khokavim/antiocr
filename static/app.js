@@ -4,29 +4,19 @@
   const status = document.querySelector('#status');
   const meter = document.querySelector('#meter');
   const start = document.querySelector('#start');
-  const answerButtons = [...document.querySelectorAll('[data-choice]')];
   let round = null;
   let socket = null;
-  let frames = [];
-  let frameTimer = null;
+  let activeFrame = null;
+  let acceptingSelection = false;
   let countdownFrame = null;
 
-  const enableAnswers = (enabled) => answerButtons.forEach((button) => { button.disabled = !enabled; });
-
   function stopTimers() {
-    clearInterval(frameTimer);
     cancelAnimationFrame(countdownFrame);
   }
 
-  function drawFrames(interval) {
-    let index = 0;
-    clearInterval(frameTimer);
-    frameTimer = setInterval(() => {
-      if (!frames.length) return;
-      const image = frames[index % frames.length];
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      index += 1;
-    }, interval);
+  function releaseFrame() {
+    activeFrame?.close();
+    activeFrame = null;
   }
 
   function runCountdown(durationMs) {
@@ -35,7 +25,8 @@
       const remaining = Math.max(0, deadline - performance.now());
       meter.style.width = `${(remaining / round.duration_ms) * 100}%`;
       if (remaining === 0) {
-        enableAnswers(false);
+        acceptingSelection = false;
+        canvas.classList.remove('selectable');
         status.textContent = 'Time expired.';
         return;
       }
@@ -44,17 +35,19 @@
     tick();
   }
 
-  async function addFrame(blob) {
+  async function showFrame(blob) {
     const bitmap = await createImageBitmap(blob);
-    frames.push(bitmap);
-    if (frames.length === 1) context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    releaseFrame();
+    activeFrame = bitmap;
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   }
 
   async function begin() {
     stopTimers();
-    frames.forEach((frame) => frame.close());
-    frames = [];
-    enableAnswers(false);
+    releaseFrame();
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    acceptingSelection = false;
+    canvas.classList.remove('selectable');
     start.disabled = true;
     canvas.style.display = 'block';
     status.textContent = 'Preparing secure round…';
@@ -68,14 +61,14 @@
       socket.onopen = () => socket.send(JSON.stringify({ ticket: round.websocket_ticket }));
       socket.onmessage = async (event) => {
         if (event.data instanceof Blob) {
-          await addFrame(event.data);
+          await showFrame(event.data);
           return;
         }
         const message = JSON.parse(event.data);
         if (message.type === 'start') {
-          status.textContent = 'Choose A, B, C, or D.';
-          enableAnswers(true);
-          drawFrames(message.frame_interval_ms);
+          status.textContent = 'Tap the answer card before time expires.';
+          acceptingSelection = true;
+          canvas.classList.add('selectable');
           runCountdown(message.duration_ms);
         }
       };
@@ -89,14 +82,21 @@
     }
   }
 
-  async function answer(choice) {
-    enableAnswers(false);
+  async function selectAt(event) {
+    if (!round || !acceptingSelection) return;
+    const bounds = canvas.getBoundingClientRect();
+    const x = (event.clientX - bounds.left) / bounds.width;
+    const y = (event.clientY - bounds.top) / bounds.height;
+    if (x < 0 || x > 1 || y < 0 || y > 1) return;
+
+    acceptingSelection = false;
+    canvas.classList.remove('selectable');
     stopTimers();
-    status.textContent = 'Checking answer…';
+    status.textContent = 'Locking answer…';
     const response = await fetch(`/api/rounds/${encodeURIComponent(round.round_id)}/answer`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Trivia-Client': 'web-v1' },
-      body: JSON.stringify({ submission_token: round.submission_token, choice_index: choice }),
+      headers: { 'Content-Type': 'application/json', 'X-Trivia-Client': 'web-v2' },
+      body: JSON.stringify({ submission_token: round.submission_token, x, y }),
     });
     const result = await response.json();
     status.textContent = response.ok
@@ -108,5 +108,5 @@
   }
 
   start.addEventListener('click', begin);
-  answerButtons.forEach((button) => button.addEventListener('click', () => answer(Number(button.dataset.choice))));
+  canvas.addEventListener('pointerup', selectAt);
 })();

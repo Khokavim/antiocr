@@ -1,6 +1,6 @@
 # Trivia Guard
 
-Independent FastAPI reference implementation for a 12-second, image-rendered trivia challenge. Questions and answer text are rasterized server-side and streamed as eight changing WebP frames over a WebSocket. The browser receives only pixels, opaque signed tokens, timing metadata, and answer positions (`A`–`D`).
+Independent FastAPI reference implementation for a 12-second, image-rendered trivia challenge. Questions and answers are rasterized server-side and streamed as changing WebP frames over a WebSocket. The browser receives only pixels, opaque signed tokens, timing metadata, and a canvas to tap; it never receives answer identifiers or an answer-to-location map.
 
 This raises the cost of bulk OCR; it does not make screenshots or vision-model attacks impossible. Production protection comes from the combined deadline, single-use server state, rate limits, per-round rendering variation, and behavioral risk response.
 
@@ -14,7 +14,8 @@ This raises the cost of bulk OCR; it does not make screenshots or vision-model a
 - Same-origin checks protect HTTP and WebSocket entry points.
 - Per-IP and per-session fixed-window limits protect round creation and submission.
 - Frames use per-session glyph synthesis plus per-frame jitter, channel offsets, localized warping, crossing lines, complementary stroke gaps, glyph-local decoys, bounded occlusions, and temporal shimmer.
-- Answer ordering is cryptographically shuffled for every round.
+- Answer cards occupy a per-round shuffled server-owned layout. The client submits normalized canvas coordinates; the server privately resolves the selected card.
+- Frames are delivered progressively and the browser retains only the current decoded frame for display.
 - No question or answer text is sent in HTML, JSON, WebSocket metadata, or SVG.
 - Redis failure causes startup failure in production rather than silently disabling replay protection.
 
@@ -62,3 +63,7 @@ Terminate TLS at a trusted reverse proxy, set `TRIVIA_COOKIE_SECURE=true`, and l
 The included `normal/elevated/high` timing result is deliberately simple. In a real deployment, do not reveal the risk label to clients. Feed it into a server-side policy using account history, connection concurrency, answer accuracy, network reputation, and privacy-reviewed interaction signals. Avoid permanent device fingerprinting.
 
 The visual demo is not an accessible production challenge. Provide a functionally equivalent accessible path with its own abuse controls; do not merely expose the visual question as plaintext to every client.
+
+## Main-quiz boundary
+
+Trivia Guard should be used only for protected rendering and selection. The parent quiz remains authoritative for player eligibility, the 12-second timer, answer locking, scoring, and reveal. Integrate the coordinate-selection result server-to-server; do not expose the resolved choice identifier to the browser.

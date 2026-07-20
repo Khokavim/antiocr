@@ -1,0 +1,2 @@
+WIDTH = 760
+HEIGHT = 900

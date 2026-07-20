@@ -8,10 +8,9 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from .canvas import HEIGHT, WIDTH
+from .layout import AnswerRegion
 from .questions import Question
-
-WIDTH = 760
-HEIGHT = 900
 
 
 @dataclass(frozen=True)
@@ -239,6 +238,7 @@ def render_frame(
     font_path: str | None = None,
     profile: RenderProfile = DEFAULT_PROFILE,
     context: FrameContext | None = None,
+    layout: tuple[AnswerRegion, ...] | None = None,
 ) -> bytes:
     rng = random.Random(seed)
     context = context or FrameContext(round_seed=seed, frame_index=0, frame_count=1)
@@ -275,30 +275,36 @@ def render_frame(
         boxes.append((42, y - 12, WIDTH - 42, y + 62))
         y += 66
 
-    y = max(330, y + 55)
-    labels = "ABCD"
-    for index, answer in enumerate(question.answers):
-        top = y + index * 118
+    layout = layout or tuple(
+        AnswerRegion(index, 44, 330 + index * 118, WIDTH - 44, 424 + index * 118)
+        for index in range(4)
+    )
+    for region in layout:
+        answer = question.answers[region.choice_index]
         draw.rounded_rectangle(
-            (44, top - 22, WIDTH - 44, top + 72),
+            (region.left, region.top, region.right, region.bottom),
             radius=22,
             fill=(19, 35, 59, 220),
             outline=(94, 234, 212, 145),
             width=2,
         )
+        answer_x = region.left + 22
+        answer_y = region.top + (region.bottom - region.top - answer_font.size) // 2
         glyph_regions.extend(
             _glyph_line(
                 image,
-                f"{labels[index]}  {answer}",
-                (72, top),
+                answer,
+                (answer_x, answer_y),
                 answer_font,
                 rng,
                 profile,
                 context,
-                f"answer-{index}",
+                f"answer-{region.choice_index}",
             )
         )
-        boxes.append((50, top - 16, WIDTH - 50, top + 68))
+        boxes.append(
+            (region.left + 6, region.top + 6, region.right - 6, region.bottom - 6)
+        )
 
     _segmentation_traps(image, glyph_regions, rng, profile, context)
     image = _localized_warp(image, boxes, rng)
@@ -348,6 +354,7 @@ def render_frames(
     round_seed: int,
     font_path: str | None = None,
     profile: RenderProfile = DEFAULT_PROFILE,
+    layout: tuple[AnswerRegion, ...] | None = None,
 ) -> list[bytes]:
     return [
         render_frame(
@@ -356,6 +363,7 @@ def render_frames(
             font_path,
             profile,
             FrameContext(round_seed, index, count),
+            layout,
         )
         for index in range(count)
     ]
