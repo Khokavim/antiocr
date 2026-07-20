@@ -77,3 +77,7 @@ def test_static_client_has_no_choice_index_or_dom_answer_buttons():
         assert "choice_index" not in html
         assert "choice_index" not in script
         assert "pointerup" in script
+        assert (
+            "status.textContent = 'Time expired.';\n        start.disabled = false;"
+            in script
+        )

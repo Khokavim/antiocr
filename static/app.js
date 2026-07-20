@@ -28,6 +28,8 @@
         acceptingSelection = false;
         canvas.classList.remove('selectable');
         status.textContent = 'Time expired.';
+        start.disabled = false;
+        start.textContent = 'Next round';
         return;
       }
       countdownFrame = requestAnimationFrame(tick);
